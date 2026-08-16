@@ -1,0 +1,17 @@
+{
+  "name": "manga-proxy",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "echo 'No build step required'",
+    "lint": "echo 'No lint step required'"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.1",
+    "node-fetch": "^2.7.0"
+  }
+}

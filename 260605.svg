@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" viewBox="0 0 1000 1000" preserveAspectRatio="none">
+  <foreignObject width="100%" height="100%">
+    <div xmlns="http://www.w3.org/1999/xhtml" style="width:100%; height:100vh; margin:0; padding:0; overflow:hidden; background:#0f172a; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <style>
+        html, body, div, iframe { width: 100%; height: 100%; margin: 0; padding: 0; border: none; overflow: hidden; }
+        #app-container { display: flex; flex-direction: column; width: 100%; height: 100vh; background: #0f172a; color: #fff; }
+        #top-bar { display: flex; align-items: center; justify: space-between; padding: 8px 16px; background: #1e293b; border-bottom: 1px solid #334155; gap: 10px; z-index: 9999; }
+        #url-input { flex: 1; padding: 8px 14px; background: #0f172a; border: 1px solid #475569; border-radius: 6px; color: #fff; font-size: 14px; outline: none; }
+        #url-input:focus { border-color: #3b82f6; }
+        .btn { padding: 8px 16px; background: #2563eb; color: white; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 14px; transition: background 0.2s; white-space: nowrap; }
+        .btn:hover { background: #1d4ed8; }
+        #viewer-frame { flex: 1; width: 100%; height: calc(100vh - 50px); border: none; background: #000; }
+        #loader { position: absolute; top: 60px; left: 0; right: 0; bottom: 0; background: #0f172a; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; color: #94a3b8; }
+        .spinner { width: 40px; height: 40px; border: 4px solid #334155; border-top-color: #3b82f6; border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+      </style>
+
+      <div id="app-container">
+        <div id="top-bar">
+          <input type="text" id="url-input" value="https://mangarw.com" placeholder="https://..." />
+          <button class="btn" id="go-btn" onclick="loadTargetUrl()">移動</button>
+          <button class="btn" style="background:#475569;" onclick="reloadFrame()">更新</button>
+        </div>
+
+        <div id="loader">
+          <div class="spinner"></div>
+          <div id="loader-status">Web App を初期化中...</div>
+        </div>
+
+        <iframe id="viewer-frame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"></iframe>
+      </div>
+
+      <script><![CDATA[
+        (function() {
+          const TARGET_HOST = "mangarw.com";
+          const DEFAULT_URL = "https://" + TARGET_HOST;
+          
+          const iframe = document.getElementById('viewer-frame');
+          const urlInput = document.getElementById('url-input');
+          const loader = document.getElementById('loader');
+          const loaderStatus = document.getElementById('loader-status');
+
+          function hideLoader() {
+            if (loader) loader.style.display = 'none';
+          }
+
+          function showLoader(msg) {
+            if (loader) {
+              loader.style.display = 'flex';
+              if (loaderStatus) loaderStatus.innerText = msg || "読み込み中...";
+            }
+          }
+
+          window.loadTargetUrl = function() {
+            let inputVal = urlInput.value.trim();
+            if (!inputVal.startsWith('http://') && !inputVal.startsWith('https://')) {
+              inputVal = 'https://' + inputVal;
+            }
+            fetchAndRender(inputVal);
+          };
+
+          window.reloadFrame = function() {
+            window.loadTargetUrl();
+          };
+
+          urlInput.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') window.loadTargetUrl();
+          });
+
+          async function fetchAndRender(targetUrl) {
+            showLoader("コンテンツを取得中...");
+            
+            // プロキシ経由取得ロジック（CORS対応フォールバックチェーン）
+            const proxies = [
+              url => location.origin + '/?url=' + encodeURIComponent(url),
+              url => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url),
+              url => 'https://corsproxy.io/?' + encodeURIComponent(url)
+            ];
+
+            let htmlContent = null;
+
+            // 同一オリジン (現在ドメイン) のプロキシがあるか直接試行
+            try {
+              const directRes = await fetch('/' + (targetUrl.includes(TARGET_HOST) ? targetUrl.replace(/^https?:\/\/[^\/]+/, '') : '?url=' + encodeURIComponent(targetUrl)));
+              if (directRes.ok && directRes.headers.get('content-type')?.includes('text/html')) {
+                htmlContent = await directRes.text();
+              }
+            } catch (e) {}
+
+            if (!htmlContent) {
+              for (let i = 0; i < proxies.length; i++) {
+                try {
+                  const pUrl = proxies[i](targetUrl);
+                  const res = await fetch(pUrl);
+                  if (res.ok) {
+                    htmlContent = await res.text();
+                    break;
+                  }
+                } catch (e) {}
+              }
+            }
+
+            if (!htmlContent) {
+              // 最終フォールバック: iframe 直接割り当て
+              iframe.src = targetUrl;
+              setTimeout(hideLoader, 1500);
+              return;
+            }
+
+            // HTML クリーニング & インジェクション
+            try {
+              const parser = new DOMParser();
+              const doc = parser.parseFromString(htmlContent, 'text/html');
+
+              // 広告・ポップアップの徹底削除
+              const selectorsToNuke = [
+                'iframe', '.pop--excl', '[id*="bg-ssp"]', '[class*="ad-"]',
+                'a[href*="adexchangerapid"]', 'a[href*="university"]', 'ins', '#toast'
+              ];
+              selectorsToNuke.forEach(sel => {
+                doc.querySelectorAll(sel).forEach(el => el.remove());
+              });
+
+              // インジェクションコード
+              const injectScript = doc.createElement('script');
+              injectScript.textContent = `
+                (function() {
+                  window.open = () => null;
+                  document.querySelectorAll('a').forEach(a => {
+                    if (a.href && (a.href.includes('adex') || a.href.includes('university'))) {
+                      a.removeAttribute('href');
+                      a.onclick = (e) => e.preventDefault();
+                    }
+                  });
+                })();
+              `;
+              doc.head.appendChild(injectScript);
+
+              iframe.srcdoc = doc.documentElement.outerHTML;
+              hideLoader();
+            } catch (e) {
+              iframe.src = targetUrl;
+              hideLoader();
+            }
+          }
+
+          // 初期実行：直接起動
+          setTimeout(() => {
+            fetchAndRender(DEFAULT_URL);
+          }, 300);
+        })();
+      ]]></script>
+    </div>
+  </foreignObject>
+</svg>
